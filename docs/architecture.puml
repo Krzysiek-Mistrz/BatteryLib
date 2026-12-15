@@ -1,0 +1,97 @@
+' BatteryLib diagrams, render w/ PlantUML (VS Code: extension "PlantUML", Alt+D 2 preview)
+'
+' reading order:
+'   1. include/batt_sense.h         batt_t config (divider, S rating, pins), Q8.8 SoC, port functions
+'   2. src/batt_sense.c             divider_enable(), SoC curve interpolation, batt_read_voltage_mv()
+'   3. src/batt_sense_stm.c         ADC via HAL
+'   4. src/batt_sense_esp.c         ADC oneshot + calibration
+
+@startuml layers
+title Layers
+skinparam componentStyle rectangle
+
+component "your app" as app
+package "BatteryLib" {
+  component "public API (include/batt_sense.h)\ninit / read voltage / read SoC" as api
+  component "platform independent part (src/batt_sense.c)\ndivider math, averaging, SoC curve" as common
+  component "port layer = few batt_port_* functions\ndeclared in the header" as port
+  component "src/batt_sense_stm.c\nSTM32 HAL backend" as stm
+  component "src/batt_sense_esp.c\nESP-IDF backend" as esp
+}
+node "real hardware" as hw
+
+app --> api
+api --> common
+common --> port
+port --> stm
+port --> esp
+stm --> hw
+esp --> hw
+
+note bottom of port
+  all the logic lives in the platform independent part,
+  a backend only touches pins / peripherals.
+  new MCU = one new batt_sense_<mcu>.c implementing the batt_port_* functions.
+  backend picked in CMake: -DBATT_TARGET=STM32|ESP32 (empty = autodetect)
+end note
+@enduml
+
+@startuml layout
+title Repo layout
+salt
+{
+{T
+ + BatteryLib
+ ++ include/ | public header
+ ++ src/ | common logic + one backend per MCU
+ ++ docs/architecture.puml | this file
+ ++ README.md  LICENSE  .gitignore
+ ++ CMakeLists.txt | ESP-IDF component or STM32 INTERFACE lib
+ ++ idf_component.yml
+}
+}
+@enduml
+
+@startuml hardware
+title Hardware idea
+left to right direction
+rectangle "battery pack +" as bat
+rectangle "MOSFET\n(gate = EN pin)" as mos
+rectangle "R1" as r1
+circle "ADC node" as node
+rectangle "R2" as r2
+rectangle "GND" as gnd
+rectangle "ADC pin" as adc
+
+bat --> mos
+mos --> r1
+r1 --> node
+node --> r2
+r2 --> gnd
+node --> adc
+note bottom of mos : MOSFET is off between measurements\nso the divider doesnt drain the battery all the time
+@enduml
+
+@startuml measure
+title batt_read() sequence
+participant "app" as A
+participant "batt_sense.c" as B
+participant "port (stm / esp)" as P
+
+A -> B : batt_read(batt, &mv, &soc)
+B -> P : write_en(on) (MOSFET open)
+B -> P : delay_ms(BATT_SETTLE_MS)
+loop BATT_ADC_SAMPLES times
+  B -> P : read_mv()
+end
+B -> P : write_en(off)
+B -> B : average -> undo the divider -> pack mV
+B -> B : pack mV / S rating = cell mV
+B -> B : batt_soc_from_cell_mv() (curve, Q8.8 %)
+B --> A : BATT_OK, pack_mv, soc
+note over B
+  SoC is fixed point Q8.8, use BATT_SOC_TO_PCT(q) or BATT_SOC_TO_FLOAT(q).
+  it comes from a resting-voltage curve, so under load it reads a bit low
+  (estimate, not a coulomb counter)
+end note
+@enduml

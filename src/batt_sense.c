@@ -1,7 +1,7 @@
 /**
  * @file batt_sense.c
  * @brief battery sensing, platform independent part: divider math, averaging, SoC curve
- * @note public API is documented in batt_sense.h, hardware only through batt_port_*
+ * @note public API is documented in batt_sense.h, hardware only through batt_port_t
  */
 
 #include "batt_sense.h"
@@ -34,7 +34,9 @@ static void divider_enable(batt_t *batt, bool on)
     // determine the active level based on the enable polarity and set the enable pin accordingly
     bool active_high = (batt->en_polarity == BATT_EN_ACTIVE_HIGH);
     // if on is true and the active polarity is high, we want to set the pin high else we want to set low
-    batt_port_write_en(batt, on ? active_high : !active_high);
+    if (batt->port->write_en != NULL) {
+        batt->port->write_en(batt->port->ctx, on ? active_high : !active_high);
+    }
 }
 
 uint16_t batt_soc_from_cell_mv(uint32_t cell_mv)
@@ -69,16 +71,20 @@ uint16_t batt_soc_from_cell_mv(uint32_t cell_mv)
 batt_status_t batt_init(batt_t *batt)
 {
     // if wer havent given proiper batt configuration -> return an error code
-    if (batt == NULL || batt->r1_ohm == 0 || batt->r2_ohm == 0 || batt->s_rating == 0) {
+    if (batt == NULL || batt->r1_ohm == 0 || batt->r2_ohm == 0 || batt->s_rating == 0 ||
+        batt->port == NULL || batt->port->read_mv == NULL || batt->port->max_input_mv == NULL ||
+        batt->port->delay_ms == NULL) {
         return BATT_ERR_ARG;
     }
 
-    // dependendnt over mcu on which u program type shit implemented in batt_sense_stm.c / batt_sense_esp.c...
-    // batt_port_init essentially initializes the ADC and the enable pin for the battery sensing module
-    batt_status_t st = batt_port_init(batt);
+    // the port preps the ADC & the enable pin (optional callback), the idle level keeps the divider off
+    if (batt->port->init != NULL) {
+        bool idle_level = (batt->en_polarity != BATT_EN_ACTIVE_HIGH);
+        batt_status_t st = batt->port->init(batt->port->ctx, idle_level);
 
-    if (st != BATT_OK) {
-        return st;
+        if (st != BATT_OK) {
+            return st;
+        }
     }
 
     // switch the divider off after initialization 4 safety, so we dont have a voltage divider connected to the ADC input when not measuring
@@ -92,7 +98,7 @@ batt_status_t batt_init(batt_t *batt)
     uint64_t adc_full_mv  = full_pack_mv * batt->r2_ohm / ((uint64_t)batt->r1_ohm + batt->r2_ohm);
     
     // check if the calculated ADC input voltage exceeds the maximum input voltage of the ADC, if so return an error code
-    if (adc_full_mv > batt_port_max_input_mv(batt)) {
+    if (adc_full_mv > batt->port->max_input_mv(batt->port->ctx)) {
         return BATT_ERR_ARG;
     }
 
@@ -101,20 +107,20 @@ batt_status_t batt_init(batt_t *batt)
 
 batt_status_t batt_read_voltage_mv(batt_t *batt, uint32_t *pack_mv)
 {
-    if (batt == NULL || pack_mv == NULL) {
+    if (batt == NULL || batt->port == NULL || pack_mv == NULL) {
         return BATT_ERR_ARG;
     }
 
     // we open up mosfet divider, wait for the voltage to settle
     divider_enable(batt, true);
-    batt_port_delay_ms(BATT_SETTLE_MS);
+    batt->port->delay_ms(batt->port->ctx, BATT_SETTLE_MS);
     uint32_t sum = 0;
     batt_status_t st = BATT_OK;
 
     // we get multiple samples from the ADC and average them to reduce noise and improve accuracy
     for (uint32_t i = 0; i < BATT_ADC_SAMPLES; i++) {
         uint32_t mv = 0;
-        st = batt_port_read_mv(batt, &mv);
+        st = batt->port->read_mv(batt->port->ctx, &mv);
 
         if (st != BATT_OK) {
             break;

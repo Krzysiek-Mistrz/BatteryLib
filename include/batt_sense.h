@@ -4,10 +4,11 @@
  * R1 / R2 divider 4m PACK+ 2 an ADC pin. A MOSFET on the enable pin connects it only while
  * measuring, so it doesnt drain the cells.
  * PACK+ --[MOSFET]--+-- R1 --+-- R2 --+-- GND, enable pin on the MOSFET gate, ADC pin between R1 & R2
- * Backend picked at build time -> BATT_PLATFORM_STM32 / BATT_PLATFORM_ESP32, set by the CMakeLists from
- * -DBATT_TARGET, fallback ESP_PLATFORM / USE_HAL_DRIVER:
- *  - batt_sense_stm.c: HAL ADC + GPIO
- *  - batt_sense_esp.c: adc_oneshot + curve-fitting calibration
+ * The core (batt_sense.c) knows nothing about MCUs: no HAL, no ESP-IDF, no RTOS. The ADC, the enable pin &
+ * the delay come in through a batt_port_t, a small table of callbacks + a context pointer, same idea as the
+ * callbacks of MeshLib). Fill one for your platform, or use a ready one from ports/:
+ *  - ports/stm32/batt_port_stm32.h: HAL ADC + GPIO
+ *  - ports/esp32/batt_port_esp32.h: adc_oneshot + curve-fitting calibration
  */
 
 #ifndef BATT_SENSE_H
@@ -16,37 +17,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-
-// pick the backend if not set by the build system
-#if !defined(BATT_PLATFORM_STM32) && !defined(BATT_PLATFORM_ESP32)
-#  if defined(ESP_PLATFORM)
-#    define BATT_PLATFORM_ESP32
-#  elif defined(USE_HAL_DRIVER)
-#    define BATT_PLATFORM_STM32
-#  endif
-#endif
-
-#if defined(BATT_PLATFORM_STM32) && defined(BATT_PLATFORM_ESP32)
-#  error "batt_sense: define only one of BATT_PLATFORM_STM32 / BATT_PLATFORM_ESP32"
-#endif
-
-#if defined(BATT_PLATFORM_STM32)
-// main.h pulls in the right HAL header, or set BATT_STM32_HAL_INCLUDE e.g. "stm32f4xx_hal.h"
-#  ifdef BATT_STM32_HAL_INCLUDE
-#    include BATT_STM32_HAL_INCLUDE
-#  else
-#    include "main.h"
-#  endif
-#  ifndef HAL_ADC_MODULE_ENABLED
-#    error "batt_sense: STM32 backend needs the HAL ADC module"
-#  endif
-#elif defined(BATT_PLATFORM_ESP32)
-#  include "driver/gpio.h"
-#  include "esp_adc/adc_cali.h"
-#  include "esp_adc/adc_oneshot.h"
-#else
-#  error "batt_sense: no backend selected - define BATT_PLATFORM_STM32 or BATT_PLATFORM_ESP32"
-#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -85,51 +55,46 @@ typedef enum {
     BATT_EN_ACTIVE_HIGH = 1, // e.g. N-MOSFET low side
 } batt_en_polarity_t;
 
-#if defined(BATT_PLATFORM_STM32)
-/** @brief STM32 enable pin, port NULL = no MOSFET */
+/**
+ * @brief hardware access, implemented by the platform, see ports/
+ * @note every callback gets ctx as its first argument. Required: read_mv, max_input_mv, delay_ms.
+ */
 typedef struct {
-    GPIO_TypeDef *port; // must be a push-pull output
-    uint16_t      pin;  // GPIO_PIN_x
-} batt_pin_t;
+    void *ctx; // platform private data, passed to every callback
 
-/** @brief STM32 ADC input */
-typedef struct {
-    ADC_HandleTypeDef *hadc; // battery channel selected by the caller
-    uint32_t vref_mv; // reference voltage in mV, 0 = HAL_ADC_GetVoltageRange() * 1000
-    uint32_t full_scale; // ADC full scale, 0 = HAL_ADC_GetFullScale() - 1
-    // note: vref_mv is used specificaklly 2 tell ADC what voltage corresponds to the full 
-    // scale reading. if vref_mv is 0, the code will use HAL_ADC_GetVoltageRange() * 1000 to 
-    // determine the reference voltage. full_scale is used to determine the maximum ADC reading, 
-    // and if it is 0, the code will use HAL_ADC_GetFullScale() - 1 to 
-    // determine the full scale value.
-} batt_adc_t;
-#elif defined(BATT_PLATFORM_ESP32)
-/** @brief ESP32 enable pin, GPIO_NUM_NC = no MOSFET */
-typedef gpio_num_t batt_pin_t;
+    /**
+     * @brief preps the ADC input & the enable pin, optional, may be NULL
+     * @param ctx platform data
+     * @param en_idle_level enable pin level that keeps the divider OFF (set it first, no blip)
+     */
+    batt_status_t (*init)(void *ctx, bool en_idle_level);
 
-/** @brief ESP32 ADC input, fill pin & optionally unit */
-typedef struct {
-    gpio_num_t pin; // ADC1 pin (GPIO1..10 on the S3)
-    adc_oneshot_unit_handle_t unit; // existing oneshot unit to share unit can be created only once, NULL = create
-    adc_channel_t channel; // ADC1 channel, derived from the pin if unit is NULL
-    adc_cali_handle_t cali; // optional calibration handle, NULL = create
-} batt_adc_t;
-#endif
+    /** @brief drives the enable pin, true = high, optional, NULL = no MOSFET */
+    void (*write_en)(void *ctx, bool level);
+
+    /** @brief takes one ADC sample, *adc_mv = voltage on the ADC pin in mV */
+    batt_status_t (*read_mv)(void *ctx, uint32_t *adc_mv);
+
+    /** @brief highest voltage the ADC input measures in mV */
+    uint32_t (*max_input_mv)(void *ctx);
+
+    /** @brief delay 4 the settle time, under an RTOS it should yield */
+    void (*delay_ms)(void *ctx, uint32_t ms);
+} batt_port_t;
 
 /** @brief battery sensing module */
 typedef struct {
     uint32_t r1_ohm; // pack side
     uint32_t r2_ohm; // GND side
     uint8_t  s_rating; // cells in series
-    batt_pin_t en_pin;
     batt_en_polarity_t en_polarity;
-    batt_adc_t adc;
+    const batt_port_t *port; // must stay valid while used
 } batt_t;
 
 /**
  * @brief validates the config, preps the ADC & switches the divider off
  * @param batt module, must stay valid while used
- * @return BATT_OK, BATT_ERR_ARG if R1/R2/S is 0 or a full pack puts more than the ADC range on the pin
+ * @return BATT_OK, BATT_ERR_ARG if R1/R2/S is 0, the port is incomplete or a full pack puts more than the ADC range on the pin
  */
 batt_status_t batt_init(batt_t *batt);
 
@@ -164,51 +129,6 @@ batt_status_t batt_read(batt_t *batt, uint32_t *pack_mv, uint16_t *soc);
  * @return 0..100 % in Q8.8, clamped
  */
 uint16_t batt_soc_from_cell_mv(uint32_t cell_mv);
-
-// backend interface, implemented by batt_sense_stm.c / batt_sense_esp.c, not 4 the app
-
-/**
- * @brief preps the ADC input & the enable pin
- * @param batt module
- * @return BATT_OK or an error code
- */
-batt_status_t batt_port_init(batt_t *batt);
-
-/**
- * @brief drives the enable pin, no-op w/o one
- * @param batt module
- * @param level true = high
- */
-void batt_port_write_en(batt_t *batt, bool level);
-
-/**
- * @brief takes one ADC sample
- * @param batt module
- * @param adc_mv voltage on the ADC pin in mV
- * @return BATT_OK or an error code
- */
-batt_status_t batt_port_read_mv(batt_t *batt, uint32_t *adc_mv);
-
-/**
- * @brief highest voltage the ADC input measures
- * @param batt module
- * @return range in mV
- */
-uint32_t batt_port_max_input_mv(const batt_t *batt);
-
-/**
- * @brief delay 4 the settle time
- * @param ms delay in ms
- */
-void batt_port_delay_ms(uint32_t ms);
-
-#if defined(BATT_PLATFORM_STM32)
-/**
- * @brief STM32 delay hook of batt_port_delay_ms(), weak, HAL_Delay() by default
- * @param ms delay in ms, override w/ osDelay() under RTOS
- */
-void batt_stm32_delay_ms(uint32_t ms);
-#endif
 
 #ifdef __cplusplus
 }

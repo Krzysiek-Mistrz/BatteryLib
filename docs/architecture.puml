@@ -1,10 +1,10 @@
 ' BatteryLib diagrams, render w/ PlantUML (VS Code: extension "PlantUML", Alt+D 2 preview)
 '
 ' reading order:
-'   1. include/batt_sense.h         batt_t config (divider, S rating, pins), Q8.8 SoC, port functions
+'   1. include/batt_sense.h         batt_t config (divider, S rating, pins), Q8.8 SoC, batt_port_t
 '   2. src/batt_sense.c             divider_enable(), SoC curve interpolation, batt_read_voltage_mv()
-'   3. src/batt_sense_stm.c         ADC via HAL
-'   4. src/batt_sense_esp.c         ADC oneshot + calibration
+'   3. ports/stm32/batt_port_stm32.c   ADC via HAL
+'   4. ports/esp32/batt_port_esp32.c   ADC oneshot + calibration
 
 @startuml layers
 title Layers
@@ -14,9 +14,9 @@ component "your app" as app
 package "BatteryLib" {
   component "public API (include/batt_sense.h)\ninit / read voltage / read SoC" as api
   component "platform independent part (src/batt_sense.c)\ndivider math, averaging, SoC curve" as common
-  component "port layer = few batt_port_* functions\ndeclared in the header" as port
-  component "src/batt_sense_stm.c\nSTM32 HAL backend" as stm
-  component "src/batt_sense_esp.c\nESP-IDF backend" as esp
+  component "batt_port_t\ncallbacks + ctx, declared in the header" as port
+  component "ports/stm32/batt_port_stm32.c\nSTM32 HAL port (optional)" as stm
+  component "ports/esp32/batt_port_esp32.c\nESP-IDF port (optional)" as esp
 }
 node "real hardware" as hw
 
@@ -31,8 +31,8 @@ esp --> hw
 note bottom of port
   all the logic lives in the platform independent part,
   a backend only touches pins / peripherals.
-  new MCU = one new batt_sense_<mcu>.c implementing the batt_port_* functions.
-  backend picked in CMake: -DBATT_TARGET=STM32|ESP32 (empty = autodetect)
+  new MCU = fill a batt_port_t (or add ports/<mcu>/), the core never changes.
+  port picked in CMake: -DBATT_PORT=STM32|ESP32|NONE (empty = autodetect)
 end note
 @enduml
 
@@ -43,7 +43,9 @@ salt
 {T
  + BatteryLib
  ++ include/ | public header
- ++ src/ | common logic + one backend per MCU
+ ++ src/ | platform independent core
+ ++ ports/ | optional ready-made ports (stm32, esp32)
+ ++ tests/ | host tests, mock port
  ++ docs/architecture.puml | this file
  ++ README.md  LICENSE  .gitignore
  ++ CMakeLists.txt | ESP-IDF component or STM32 INTERFACE lib

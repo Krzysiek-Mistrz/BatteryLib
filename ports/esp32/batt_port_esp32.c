@@ -1,15 +1,12 @@
 /**
- * @file batt_sense_esp.c
- * @brief battery sensing, ESP32-S3 backend
+ * @file batt_port_esp32.c
+ * @brief battery sensing port, ESP32 ESP-IDF
  * adc_oneshot at 12 dB (~0..3.1 V) + curve-fitting calibration, w/o eFuse data the raw value is scaled linearly.
  * The pin must be on ADC1, ADC2 is shared w/ Wi-Fi. If other code already uses the unit, pass its handle in
- * batt_adc_t::unit.
+ * batt_esp32_ctx_t::unit.
  */
 
-#include "batt_sense.h"
-
-#if defined(BATT_PLATFORM_ESP32)
-
+#include "batt_port_esp32.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -17,21 +14,22 @@
 #define BATT_ESP_MAX_INPUT_MV 3100U // max voltae which adc can measure
 #define BATT_ESP_RAW_MAX      4095U // max val of the 12 bit adc
 
-batt_status_t batt_port_init(batt_t *batt)
+/** @brief batt_port_t::init */
+static batt_status_t port_init(void *ctx, bool en_idle_level)
 {
-    batt_adc_t *adc = &batt->adc;
+    batt_esp32_ctx_t *adc = ctx;
 
     // if en_pin which is for mosfet isnt gpionumnc where gpionumnc is a constant 
     // which is used 2 indicate that the pin is not connected
-    if (batt->en_pin != GPIO_NUM_NC) {
+    if (adc->en_pin != GPIO_NUM_NC) {
         // if the en_pin is not a valid output gpio pin, return an error code
-        if (!GPIO_IS_VALID_OUTPUT_GPIO(batt->en_pin)) {
+        if (!GPIO_IS_VALID_OUTPUT_GPIO(adc->en_pin)) {
             return BATT_ERR_ARG;
         }
 
         // we select en_pin as an output pin
         gpio_config_t en_cfg = {
-            .pin_bit_mask = 1ULL << batt->en_pin,
+            .pin_bit_mask = 1ULL << adc->en_pin,
             .mode         = GPIO_MODE_OUTPUT,
             .pull_up_en   = GPIO_PULLUP_DISABLE,
             .pull_down_en = GPIO_PULLDOWN_DISABLE,
@@ -39,7 +37,7 @@ batt_status_t batt_port_init(batt_t *batt)
         };
 
         // we set the en_pin to the inactive level first, so that there is no blip when we configure the pin
-        gpio_set_level(batt->en_pin, batt->en_polarity == BATT_EN_ACTIVE_HIGH ? 0 : 1); // inactive level 1st, no blip
+        gpio_set_level(adc->en_pin, en_idle_level ? 1 : 0); // inactive level 1st, no blip
         
         // we configure the en_pin as an output pin type shit...
         if (gpio_config(&en_cfg) != ESP_OK) {
@@ -50,7 +48,7 @@ batt_status_t batt_port_init(batt_t *batt)
     adc_unit_t unit_id;
 
     // we convert the adc pin to the corresponding adc channel and unit id
-    if (adc_oneshot_io_to_channel(adc->pin, &unit_id, &adc->channel) != ESP_OK) {
+    if (adc_oneshot_io_to_channel(adc->adc_pin, &unit_id, &adc->channel) != ESP_OK) {
         return BATT_ERR_ARG; // not an ADC pin
     }
 
@@ -101,28 +99,33 @@ batt_status_t batt_port_init(batt_t *batt)
     return BATT_OK;
 }
 
-void batt_port_write_en(batt_t *batt, bool level)
+/** @brief batt_port_t::write_en */
+static void port_write_en(void *ctx, bool level)
 {
+    batt_esp32_ctx_t *hw = ctx;
+
     // if the en_pin is not gpionumnc, we set the level of the en_pin to the specified level
-    if (batt->en_pin != GPIO_NUM_NC) {
-        gpio_set_level(batt->en_pin, level ? 1 : 0);
+    if (hw->en_pin != GPIO_NUM_NC) {
+        gpio_set_level(hw->en_pin, level ? 1 : 0);
     }
 }
 
-batt_status_t batt_port_read_mv(batt_t *batt, uint32_t *adc_mv)
+/** @brief batt_port_t::read_mv */
+static batt_status_t port_read_mv(void *ctx, uint32_t *adc_mv)
 {
+    batt_esp32_ctx_t *hw = ctx;
     int raw = 0;
 
     // we read the raw adc value & save it into raw...
-    if (adc_oneshot_read(batt->adc.unit, batt->adc.channel, &raw) != ESP_OK) {
+    if (adc_oneshot_read(hw->unit, hw->channel, &raw) != ESP_OK) {
         return BATT_ERR_ADC;
     }
 
     // if we have a calibration handle, we convert the raw adc value to millivolts using the calibration data
-    if (batt->adc.cali != NULL) {
+    if (hw->cali != NULL) {
         int mv = 0;
 
-        if (adc_cali_raw_to_voltage(batt->adc.cali, raw, &mv) != ESP_OK) {
+        if (adc_cali_raw_to_voltage(hw->cali, raw, &mv) != ESP_OK) {
             return BATT_ERR_ADC;
         }
 
@@ -135,16 +138,19 @@ batt_status_t batt_port_read_mv(batt_t *batt, uint32_t *adc_mv)
     return BATT_OK;
 }
 
-uint32_t batt_port_max_input_mv(const batt_t *batt)
+/** @brief batt_port_t::max_input_mv */
+static uint32_t port_max_input_mv(void *ctx)
 {
-    (void)batt;
+    (void)ctx;
 
     return BATT_ESP_MAX_INPUT_MV;
 }
 
-void batt_port_delay_ms(uint32_t ms)
+/** @brief batt_port_t::delay_ms */
+static void port_delay_ms(void *ctx, uint32_t ms)
 {
-    // implement as u want tyoe shit....
+    (void)ctx;
+
     TickType_t ticks = pdMS_TO_TICKS(ms);
 
     // portTICK_PERIOD_MS is the number of milliseconds per tick
@@ -155,4 +161,12 @@ void batt_port_delay_ms(uint32_t ms)
     vTaskDelay(ticks > 0 ? ticks : 1);
 }
 
-#endif // BATT_PLATFORM_ESP32
+void batt_esp32_port(batt_esp32_ctx_t *ctx, batt_port_t *port)
+{
+    port->ctx          = ctx;
+    port->init         = port_init;
+    port->write_en     = port_write_en;
+    port->read_mv      = port_read_mv;
+    port->max_input_mv = port_max_input_mv;
+    port->delay_ms     = port_delay_ms;
+}

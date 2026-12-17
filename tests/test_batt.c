@@ -118,7 +118,7 @@ static void test_errors(void)
 
     // a full 4S pack through 100k/100k puts 8.4 V on the pin, far above 3.1 V
     z = b; z.s_rating = 4; CHECK(batt_init(&z) == BATT_ERR_ARG);
-    // R1 big enough: 4S full = 16800 mV, 3100/16800 -> R2/(R1+R2) <= 0.184
+    // R1 big enough, 4S full = 16800 mV, 3100 / 16800 -> R2 / (R1 + R2) <= 0.184
     z = b; z.s_rating = 4; z.r1_ohm = 330000; z.r2_ohm = 68000; CHECK(batt_init(&z) == BATT_OK);
 
     m.init_fails = true; CHECK(batt_init(&b) == BATT_ERR_GPIO); m.init_fails = false;

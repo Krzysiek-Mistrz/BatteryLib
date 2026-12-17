@@ -3,8 +3,8 @@
 # The core (src/batt_sense.c) is platform independent, hardware comes in through a batt_port_t.
 # Ready-made ports live in ports/, pick one with -DBATT_PORT=STM32|ESP32|NONE:
 #   STM32 : ports/stm32, HAL ADC + GPIO
-#   ESP32 : ports/esp32, adc_oneshot + calibration (ESP-IDF)
-#   NONE  : core only, bring your own batt_port_t (any MCU, host tests ...)
+#   ESP32 : ports/esp32, adc_oneshot + calibration, ESP-IDF
+#   NONE  : core only, bring your own batt_port_t, any MCU, host tests ...
 # Left empty it is detected: ESP-IDF build -> ESP32, anything else -> STM32.
 #
 # ESP-IDF : add this directory to EXTRA_COMPONENT_DIRS, it registers itself as a component

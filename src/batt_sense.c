@@ -77,7 +77,7 @@ batt_status_t batt_init(batt_t *batt)
         return BATT_ERR_ARG;
     }
 
-    // the port preps the ADC & the enable pin (optional callback), the idle level keeps the divider off
+    // the port preps the ADC & the enable pin, it is an optional callback, the idle level keeps the divider off
     if (batt->port->init != NULL) {
         bool idle_level = (batt->en_polarity != BATT_EN_ACTIVE_HIGH);
         batt_status_t st = batt->port->init(batt->port->ctx, idle_level);
@@ -156,7 +156,6 @@ batt_status_t batt_read(batt_t *batt, uint32_t *pack_mv, uint16_t *soc)
     if (st != BATT_OK) {
         return st;
     }
-
     if (pack_mv != NULL) {
         *pack_mv = mv;
     }

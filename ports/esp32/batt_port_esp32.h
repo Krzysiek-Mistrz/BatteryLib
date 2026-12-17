@@ -1,7 +1,7 @@
 /**
  * @file batt_port_esp32.h
- * @brief battery sensing port for ESP32 (ESP-IDF): adc_oneshot + curve-fitting calibration
- * 12 dB attenuation (~0..3.1 V), w/o eFuse data the raw value is scaled linearly. The pin must be on ADC1, ADC2
+ * @brief battery sensing port for ESP32, ESP-IDF: adc_oneshot + curve-fitting calibration
+ * 12 dB attenuation, ~0..3.1 V, w/o eFuse data the raw value is scaled linearly. The pin must be on ADC1, ADC2
  * is shared w/ Wi-Fi. If other code already uses the unit, pass its handle in batt_esp32_ctx_t::unit.
  * batt_esp32_ctx_t adc_ctx = { .adc_pin = GPIO_NUM_5, .en_pin = GPIO_NUM_6 };
  * batt_port_t port;
@@ -23,9 +23,9 @@ extern "C" {
 
 /** @brief ESP32 hardware, fill adc_pin & en_pin, optionally unit */
 typedef struct {
-    gpio_num_t adc_pin;             // ADC1 pin (GPIO1..10 on the S3)
+    gpio_num_t adc_pin;             // ADC1 pin, GPIO1..10 on the S3
     gpio_num_t en_pin;              // enable pin, GPIO_NUM_NC = no MOSFET
-    adc_oneshot_unit_handle_t unit; // existing oneshot unit to share (a unit can be created only once), NULL = create
+    adc_oneshot_unit_handle_t unit; // existing oneshot unit to share, a unit can be created only once, NULL = create
     adc_channel_t channel;          // private, derived from adc_pin
     adc_cali_handle_t cali;         // private, calibration handle
 } batt_esp32_ctx_t;

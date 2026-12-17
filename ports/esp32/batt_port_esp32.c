@@ -1,6 +1,6 @@
 /**
  * @file batt_port_esp32.c
- * @brief battery sensing port, ESP32 (ESP-IDF)
+ * @brief battery sensing port, ESP32 ESP-IDF
  * adc_oneshot at 12 dB (~0..3.1 V) + curve-fitting calibration, w/o eFuse data the raw value is scaled linearly.
  * The pin must be on ADC1, ADC2 is shared w/ Wi-Fi. If other code already uses the unit, pass its handle in
  * batt_esp32_ctx_t::unit.

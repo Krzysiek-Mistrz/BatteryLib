@@ -5,7 +5,7 @@
  * measuring, so it doesnt drain the cells.
  * PACK+ --[MOSFET]--+-- R1 --+-- R2 --+-- GND, enable pin on the MOSFET gate, ADC pin between R1 & R2
  * The core (batt_sense.c) knows nothing about MCUs: no HAL, no ESP-IDF, no RTOS. The ADC, the enable pin &
- * the delay come in through a batt_port_t, a small table of callbacks + a context pointer (same idea as the
+ * the delay come in through a batt_port_t, a small table of callbacks + a context pointer, same idea as the
  * callbacks of MeshLib). Fill one for your platform, or use a ready one from ports/:
  *  - ports/stm32/batt_port_stm32.h: HAL ADC + GPIO
  *  - ports/esp32/batt_port_esp32.h: adc_oneshot + curve-fitting calibration
@@ -56,7 +56,7 @@ typedef enum {
 } batt_en_polarity_t;
 
 /**
- * @brief hardware access, implemented by the platform (see ports/)
+ * @brief hardware access, implemented by the platform, see ports/
  * @note every callback gets ctx as its first argument. Required: read_mv, max_input_mv, delay_ms.
  */
 typedef struct {

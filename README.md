@@ -1,6 +1,6 @@
 # BatteryLib: Li-Ion battery sensing driver
 
-[![CI](https://github.com/Krzysiek-Mistrz/BatteryLib/actions/workflows/ci.yml/badge.svg)](https://github.com/Krzysiek-Mistrz/BatteryLib/actions/workflows/ci.yml) ![License](https://img.shields.io/badge/license-Modified%20MIT-blue) ![C11](https://img.shields.io/badge/C-11-informational)
+[![Version](https://img.shields.io/github/v/tag/Krzysiek-Mistrz/BatteryLib) ![CI](https://github.com/Krzysiek-Mistrz/BatteryLib/actions/workflows/ci.yml/badge.svg)](https://github.com/Krzysiek-Mistrz/BatteryLib/actions/workflows/ci.yml) ![License](https://img.shields.io/badge/license-Modified%20MIT-blue) ![C11](https://img.shields.io/badge/C-11-informational)
 
 Measures the Li-Ion pack through a switchable resistor divider and reports either the
 **pack voltage** or an **estimated state of charge (0–100 %)**. The same API runs on STM32

@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR breaks the API
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-21
+
 ### Added
 - GitHub Actions CI: host tests w/ ASan + UBSan, CMake + CTest, gcc static analyzer, Doxygen build
 - Doxyfile, `mkdir -p build/doxygen && doxygen Doxyfile` builds the API docs into `build/doxygen/html`

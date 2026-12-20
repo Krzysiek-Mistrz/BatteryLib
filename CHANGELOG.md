@@ -7,5 +7,5 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR breaks the API
 
 ### Added
 - GitHub Actions CI: host tests w/ ASan + UBSan, CMake + CTest, gcc static analyzer, Doxygen build
-- Doxyfile, `doxygen Doxyfile` builds the API docs into `build/doxygen/html`
+- Doxyfile, `mkdir -p build/doxygen && doxygen Doxyfile` builds the API docs into `build/doxygen/html`
 - release workflow, pushing a tag `vX.Y.Z` creates a GitHub release

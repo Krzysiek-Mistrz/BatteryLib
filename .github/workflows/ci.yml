@@ -39,7 +39,7 @@ jobs:
       - name: install doxygen
         run: sudo apt-get update && sudo apt-get install -y doxygen graphviz
       - name: build the API docs
-        run: doxygen Doxyfile
+        run: mkdir -p build/doxygen && doxygen Doxyfile
       - uses: actions/upload-artifact@v4
         with:
           name: api-docs

@@ -1,4 +1,4 @@
-# generate w/: doxygen Doxyfile, output lands in build/doxygen/html
+# generate w/: mkdir -p build/doxygen && doxygen Doxyfile, output lands in build/doxygen/html
 PROJECT_NAME           = "BatteryLib"
 PROJECT_BRIEF          = "Li-Ion battery sensing driver"
 OUTPUT_DIRECTORY       = build/doxygen

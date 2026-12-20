@@ -1,5 +1,7 @@
 # BatteryLib: Li-Ion battery sensing driver
 
+[![CI](https://github.com/Krzysiek-Mistrz/BatteryLib/actions/workflows/ci.yml/badge.svg)](https://github.com/Krzysiek-Mistrz/BatteryLib/actions/workflows/ci.yml) ![License](https://img.shields.io/badge/license-Modified%20MIT-blue) ![C11](https://img.shields.io/badge/C-11-informational)
+
 Measures the Li-Ion pack through a switchable resistor divider and reports either the
 **pack voltage** or an **estimated state of charge (0–100 %)**. The same API runs on STM32
 and ESP32. The core is **platform independent** (no HAL, no ESP-IDF, no RTOS), the ADC, the enable pin and
@@ -7,7 +9,7 @@ the delay come in through a `batt_port_t` (callbacks + a context pointer, same i
 ports for STM32 and ESP32 are in `ports/`, for any other MCU you fill the struct yourself.
 Part of the same family as [PortaLoRa](https://github.com/Krzysiek-Mistrz/PortaLoRa), written 4 a forest fire detection hackathon project. STM32L412 was the tested target
 
-Diagrams r in [docs/architecture.puml](docs/architecture.puml), start there if u want 2 read the code.
+The architecture diagram is in [docs/architecture.puml](docs/architecture.puml), start there if u want 2 read the code.
 
 | File | What it is |
 |---|---|
@@ -17,6 +19,47 @@ Diagrams r in [docs/architecture.puml](docs/architecture.puml), start there if u
 | `ports/esp32/batt_port_esp32.[ch]` | ESP32 port (ESP-IDF, adc_oneshot + calibration) |
 | `tests/` | Host tests of the core against a mock port, `tests/run.sh` |
 | `CMakeLists.txt` | Builds the core + the chosen port |
+
+## Features
+
+- pack voltage in mV or an estimated state of charge 0..100 % in Q8.8
+- switchable resistor divider, enable pin w/ either polarity, no MOSFET blip on init
+- averaged ADC samples, divider is always switched off again, also after an ADC error
+- platform independent core, hardware comes in through `batt_port_t`
+
+## Architecture
+
+![architecture](docs/img/architecture.png)
+
+Source in [docs/architecture.puml](docs/architecture.puml).
+
+## Supported platforms and requirements
+
+| Platform | Port | Status |
+|---|---|---|
+| STM32, any family | `ports/stm32`, HAL ADC + GPIO | tested on STM32L412 |
+| ESP32 | `ports/esp32`, adc_oneshot + calibration | builds in ESP-IDF, not verified on hardware |
+| anything else | your own `batt_port_t` | host tests run it against a mock |
+
+Requirements: a C11 compiler, one ADC channel, a resistor divider, an optional MOSFET on a GPIO. CMake 3.16+ if u use
+the provided `CMakeLists.txt`, ESP-IDF 5.x for the ESP32 port, the vendor HAL for the STM32 port.
+
+## Installation
+
+```bash
+git submodule add https://github.com/Krzysiek-Mistrz/BatteryLib.git
+```
+
+```cmake
+# STM32 or any CMake firmware
+add_subdirectory(BatteryLib)
+target_link_libraries(firmware PRIVATE batt_sense)
+
+# ESP-IDF, before include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/BatteryLib")
+```
+
+Usage for both is in the STM32 and ESP32 sections below.
 
 ## The port
 
@@ -270,6 +313,20 @@ void battery_task(void *arg)
 
 `tests/run.sh` builds the core with `-Wall -Wextra -Wpedantic -Werror` + ASan/UBSan and runs it against a
 mock `batt_port_t` (divider math, polarity, enable sequencing, error paths). Needs only a C compiler.
+
+```bash
+tests/run.sh                                                    # ASan + UBSan, only a C compiler
+cmake -S . -B build -DBATT_PORT=NONE -DBATT_BUILD_TESTS=ON      # same tests through CTest + the host demo
+cmake --build build && ctest --test-dir build --output-on-failure
+build/battery_demo
+```
+
+## Examples
+
+| Folder | What it is |
+|---|---|
+| `examples/host/` | whole flow against a fake ADC, built & run in CI |
+| STM32 and ESP32 sections above | copy-paste code 4 the ready-made ports |
 
 ## Return codes
 

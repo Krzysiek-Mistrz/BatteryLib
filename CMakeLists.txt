@@ -12,6 +12,12 @@
 # others  : add_subdirectory() it and link the `batt_sense` INTERFACE library to the
 #           firmware; the sources are compiled with the firmware's own include paths.
 
+# standalone build, ie. host tests. Skipped when a firmware or ESP-IDF pulls this dir in.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    cmake_minimum_required(VERSION 3.16)
+    project(BatteryLib LANGUAGES C)
+endif()
+
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)  # ESP-IDF evaluates this file once in script mode
     set(BATT_PORT "" CACHE STRING "Battery sensing port: STM32, ESP32 or NONE (empty = auto)")
     set_property(CACHE BATT_PORT PROPERTY STRINGS "" STM32 ESP32 NONE)
@@ -51,4 +57,25 @@ elseif(_batt_port STREQUAL "STM32" OR _batt_port STREQUAL "NONE")
 
 else()
     message(FATAL_ERROR "BATT_PORT must be STM32, ESP32 or NONE, got '${BATT_PORT}'")
+endif()
+
+# host tests, standalone only:
+#   cmake -S . -B build -DBATT_PORT=NONE -DBATT_BUILD_TESTS=ON
+#   cmake --build build && ctest --test-dir build --output-on-failure
+option(BATT_BUILD_TESTS "Build the host tests" OFF)
+
+if(BATT_BUILD_TESTS AND NOT COMMAND idf_component_register)
+    if(NOT _batt_port STREQUAL "NONE")
+        message(FATAL_ERROR "BATT_BUILD_TESTS needs -DBATT_PORT=NONE, the ports need a vendor HAL")
+    endif()
+    enable_testing()
+    add_executable(test_batt ${CMAKE_CURRENT_LIST_DIR}/tests/test_batt.c)
+    target_link_libraries(test_batt PRIVATE batt_sense)
+    target_compile_options(test_batt PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    set_target_properties(test_batt PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+    add_test(NAME batt COMMAND test_batt)
+
+    add_executable(battery_demo ${CMAKE_CURRENT_LIST_DIR}/examples/host/main.c)
+    target_link_libraries(battery_demo PRIVATE batt_sense)
+    target_compile_options(battery_demo PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()

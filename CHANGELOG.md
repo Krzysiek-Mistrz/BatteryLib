@@ -5,6 +5,9 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR breaks the API
 
 ## [Unreleased]
 
+### Added
+- CONTRIBUTING.md & a link 2 it in the README
+
 ## [0.1.0] - 2026-12-21
 
 ### Added

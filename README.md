@@ -339,6 +339,10 @@ build/battery_demo
 
 ---
 
+## Contributing
+
+Issues & PRs welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 Built w/ ❤️ using pure C. Krzychu_Mistrz @ 2026 & See [LICENSE](LICENSE).
